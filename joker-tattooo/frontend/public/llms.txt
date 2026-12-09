@@ -13,7 +13,7 @@
 
 ## Public pages
 
-- [Home](https://joker-tattoo-redesign.vercel.app/): Studio overview, tattoo styles and booking information.
-- [Tattoo Gallery](https://joker-tattoo-redesign.vercel.app/gallery): Selected work by Joker Tattoo artists.
-- [Why Joker](https://joker-tattoo-redesign.vercel.app/why-joker): Services, consultations, hygiene standards, client reasons, frequently asked questions and booking.
-- [Contact](https://joker-tattoo-redesign.vercel.app/contact): Studio address, opening hours and appointment request.
+- [Home](https://jokertattoophuket.com/): Studio overview, tattoo styles and booking information.
+- [Tattoo Gallery](https://jokertattoophuket.com/gallery): Selected work by Joker Tattoo artists.
+- [Why Joker](https://jokertattoophuket.com/why-joker): Services, consultations, hygiene standards, client reasons, frequently asked questions and booking.
+- [Contact](https://jokertattoophuket.com/contact): Studio address, opening hours and appointment request.

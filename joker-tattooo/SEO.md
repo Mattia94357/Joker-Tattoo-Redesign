@@ -7,7 +7,7 @@ This project provides a technical and local SEO foundation. It does not guarante
 Set the production origin before building:
 
 ```env
-VITE_SITE_URL=https://www.jokertattoopatong.com
+VITE_SITE_URL=https://jokertattoophuket.com
 VITE_BUSINESS_NAME=Joker Tattoo
 ```
 
