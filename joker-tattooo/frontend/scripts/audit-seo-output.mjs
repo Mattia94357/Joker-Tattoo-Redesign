@@ -1,11 +1,10 @@
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loadEnv } from 'vite';
 
 const root = process.cwd();
 const config = JSON.parse(await readFile(path.join(root, 'src', 'config', 'seo.json'), 'utf8'));
-const env = loadEnv(process.env.NODE_ENV || 'production', root, '');
-const siteUrl = (env.VITE_SITE_URL || process.env.VITE_SITE_URL || config.fallbackSiteUrl).replace(/\/+$/, '');
+// The expected origin is independent of the generator's environment reader.
+const siteUrl = 'https://jokertattoophuket.com';
 const publicPages = Object.values(config.pages).filter(page => page.path !== '/404');
 const failures = [];
 const titles = new Set();
@@ -21,10 +20,10 @@ for (const page of Object.values(config.pages)) {
   const file = page.path === '/' ? 'index.html' : `${page.path.slice(1)}/index.html`;
   const html = await readFile(path.join(root, 'dist', file), 'utf8');
   const prefix = page.path;
-  expect(occurrences(html, /<title>/gi) === 1, `${prefix}: expected one title`);
+  expect(occurrences(html, /<title(?:\s|>)/gi) === 1, `${prefix}: expected one title`);
   expect(occurrences(html, /<meta name="description"/gi) === 1, `${prefix}: expected one meta description`);
   expect(occurrences(html, /<link rel="canonical"/gi) === 1, `${prefix}: expected one canonical`);
-  expect(html.includes(`<link rel="canonical" href="${siteUrl}${page.path}">`), `${prefix}: incorrect canonical URL`);
+  expect(html.includes(`<link rel="canonical" href="${siteUrl}${page.path}" data-joker-seo="link:canonical">`), `${prefix}: incorrect canonical URL or ownership`);
   expect(occurrences(html, /<h1(?:\s|>)/gi) === 1, `${prefix}: expected one H1 in generated HTML`);
   expect(html.includes(`content="${page.description}"`), `${prefix}: generated description differs from config`);
   expect(html.includes(`property="og:title" content="${page.title}"`), `${prefix}: missing Open Graph title`);
@@ -35,10 +34,32 @@ for (const page of Object.values(config.pages)) {
   if (page.path !== '/404') expect(html.includes('max-image-preview:large'), `${prefix}: missing expanded preview directive`);
   expect(page.path === '/404' ? html.includes('noindex, follow') : !html.includes('noindex, follow'), `${prefix}: incorrect index directive`);
 
-  const jsonLd = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
+  const jsonLd = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
+  const managedKeys = [...html.matchAll(/data-joker-seo="([^"]+)"/g)].map(match => match[1]);
+  expect(new Set(managedKeys).size === managedKeys.length, `${prefix}: duplicate ownership keys`);
+  expect(jsonLd.length === (page.path === '/gallery' ? 4 : page.path === '/404' ? 3 : 5), `${prefix}: legitimate schema block count changed`);
+  const head = html.match(/<head>[\s\S]*?<\/head>/i)?.[0] || '';
+  expect(occurrences(head, /data-joker-seo=/g) === managedKeys.length, `${prefix}: managed metadata outside HEAD`);
+  for (const name of ['description', 'robots', 'googlebot', 'author', 'geo.region', 'geo.placename', 'ICBM', 'twitter:card', 'twitter:title', 'twitter:description', 'twitter:image', 'twitter:image:alt']) {
+    expect(occurrences(head, new RegExp(`<meta name="${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'g')) === 1, `${prefix}: expected one ${name} meta`);
+    expect(head.includes(`data-joker-seo="meta:name:${name}"`), `${prefix}: missing ${name} ownership`);
+  }
+  for (const property of ['og:type', 'og:title', 'og:description', 'og:url', 'og:image', 'og:image:secure_url', 'og:image:width', 'og:image:height', 'og:image:alt', 'og:site_name', 'og:locale']) {
+    expect(occurrences(head, new RegExp(`<meta property="${property}"`, 'g')) === 1, `${prefix}: expected one ${property}`);
+    expect(head.includes(`data-joker-seo="meta:property:${property}"`), `${prefix}: missing ${property} ownership`);
+  }
+  for (const match of head.matchAll(/(?:href|content)="([^"]*)"/g)) {
+    if (/^\s*https?:/.test(match[1])) expect(match[1] === match[1].trim() && !/[\u0000-\u0020]/.test(match[1]), `${prefix}: whitespace in raw URL`);
+  }
+  expect(!/joker-tattoo-redesign\.vercel\.app|jokertattoopatong\.vercel\.app|jokertattoopatong\.com/.test(html), `${prefix}: obsolete production domain`);
   for (const schema of jsonLd) {
     expect(schema['@context'] === 'https://schema.org', `${prefix}: invalid schema context`);
     expect(!JSON.stringify(schema).includes('example.com'), `${prefix}: placeholder URL in schema`);
+    const checkUrls = value => {
+      if (typeof value === 'string' && /^\s*https?:/.test(value)) expect(value === value.trim() && !/[\u0000-\u0020]/.test(value), `${prefix}: whitespace in schema URL`);
+      else if (value && typeof value === 'object') Object.values(value).forEach(checkUrls);
+    };
+    checkUrls(schema);
   }
   const types = jsonLd.flatMap(schema => Array.isArray(schema['@type']) ? schema['@type'] : [schema['@type']]);
   if (page.path !== '/404') {

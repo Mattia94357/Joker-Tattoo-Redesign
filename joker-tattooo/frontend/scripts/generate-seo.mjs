@@ -6,7 +6,17 @@ const root = process.cwd();
 const config = JSON.parse(await readFile(path.join(root, 'src', 'config', 'seo.json'), 'utf8'));
 const faqItems = JSON.parse(await readFile(path.join(root, 'src', 'data', 'faq.json'), 'utf8'));
 const env = loadEnv(process.env.NODE_ENV || 'production', root, '');
-const siteUrl = (env.VITE_SITE_URL || process.env.VITE_SITE_URL || config.fallbackSiteUrl).replace(/\/+$/, '');
+function resolveSiteUrl(value, fallback = config.fallbackSiteUrl) {
+  const candidate = (value?.trim() || fallback.trim()).replace(/\/+$/, '');
+  let url;
+  try { url = new URL(candidate); } catch { throw new Error('SEO site URL must be an absolute HTTP(S) origin.'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.origin !== candidate || /\s/.test(candidate) || [...candidate].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
+    throw new Error('SEO site URL must be an HTTP(S) origin without credentials, paths, queries, fragments or internal whitespace.');
+  }
+  return candidate;
+}
+const siteUrl = resolveSiteUrl(env.VITE_SITE_URL ?? process.env.VITE_SITE_URL);
+if (siteUrl !== resolveSiteUrl(undefined)) throw new Error('Production SEO site URL must match the configured production origin.');
 const businessName = env.VITE_BUSINESS_NAME || process.env.VITE_BUSINESS_NAME || config.businessName;
 const dist = path.join(root, 'dist');
 const template = await readFile(path.join(dist, 'index.html'), 'utf8');
@@ -155,6 +165,13 @@ function metadata(page, noindex = false) {
   const preload = page.preloadImage
     ? `<link rel="preload" as="image" href="${page.preloadImage}" imagesrcset="${page.preloadImageSrcSet}" imagesizes="${page.preloadImageSizes}" fetchpriority="high">`
     : '';
+  const schemaOccurrences = new Map();
+  const ownedSchema = schema => {
+    const identity = typeof schema['@id'] === 'string' ? schema['@id'] : JSON.stringify(schema['@type'] ?? 'anonymous');
+    const occurrence = schemaOccurrences.get(identity) ?? 0;
+    schemaOccurrences.set(identity, occurrence + 1);
+    return `<script type="application/ld+json" data-joker-seo="${escape(`schema:${identity}:${occurrence}`)}">${JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>`;
+  };
   return `
     <title>${escape(page.title)}</title>
     <meta name="description" content="${escape(page.description)}">
@@ -182,7 +199,16 @@ function metadata(page, noindex = false) {
     <meta name="twitter:description" content="${escape(page.description)}">
     <meta name="twitter:image" content="${image}">
     <meta name="twitter:image:alt" content="${escape(config.defaultImageAlt)}">
-    ${schemas.map(schema => `<script type="application/ld+json">${JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>`).join('\n')}`;
+    ${schemas.map(ownedSchema).join('\n')}`.replace(/<(title|meta|link)\b([^>]*)>/g, (tag, name, attributes) => {
+      let key;
+      if (name === 'title') key = 'title';
+      if (name === 'meta') {
+        const identity = attributes.match(/\b(name|property)="([^"]+)"/);
+        if (identity) key = `meta:${identity[1]}:${identity[2]}`;
+      }
+      if (name === 'link' && /\brel="canonical"/.test(attributes)) key = 'link:canonical';
+      return key ? `<${name}${attributes} data-joker-seo="${escape(key)}">` : tag;
+    });
 }
 
 function render(page, noindex = false) {

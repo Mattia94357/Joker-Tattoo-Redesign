@@ -1,5 +1,10 @@
 import { Helmet } from 'react-helmet-async';
+import { useId, useLayoutEffect } from 'react';
+import { useIsPresent } from 'framer-motion';
 import { absoluteUrl, seoConfig } from '../../config/seo';
+import { imageObjectSchema, organizationSchema, webPageSchema } from './structuredData';
+import { reconcileSeoHead, releaseSeoHead, schemaHeadElements } from './reconcileSeoHead';
+import type { SeoHeadElement } from './reconcileSeoHead';
 
 type JsonLd = Record<string, unknown>;
 type SEOProps = {
@@ -19,35 +24,46 @@ type SEOProps = {
 export function SEO({ title, description, path, image = seoConfig.defaultImage, imageAlt = seoConfig.defaultImageAlt, type = 'website', noindex = false, preloadImage, preloadImageSrcSet, preloadImageSizes, structuredData }: SEOProps) {
   const canonical = absoluteUrl(path.split('?')[0]);
   const socialImage = absoluteUrl(image);
-  const schemas = structuredData ? (Array.isArray(structuredData) ? structuredData : [structuredData]) : [];
+  const owner = useId();
+  const isPresent = useIsPresent();
+  useLayoutEffect(() => {
+    // Reading presence does not register an exit participant or change animation timing.
+    if (!isPresent) return;
+    // Match the existing generated 404 graph when its page supplies no explicit schemas.
+    const schemas = structuredData ? (Array.isArray(structuredData) ? structuredData : [structuredData])
+      : noindex ? [organizationSchema(), webPageSchema(path, title, description), imageObjectSchema()] : [];
+    // Vite development serves the ungenerated HTML template; adopt its known SEO title.
+    if (import.meta.env.DEV && !document.head.querySelector('[data-joker-seo="title"]')) {
+      const titles = [...document.head.querySelectorAll('title')].filter(node => node.textContent === seoConfig.defaultTitle);
+      if (titles.length === 1) titles[0].setAttribute('data-joker-seo', 'title');
+    }
+    const robots = noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+    const named: Record<string, string> = {
+      description, robots, googlebot: robots, author: seoConfig.businessName,
+      'geo.region': 'TH-83', 'geo.placename': 'Patong, Phuket',
+      ICBM: `${seoConfig.geo.latitude}, ${seoConfig.geo.longitude}`,
+      'twitter:card': 'summary_large_image', 'twitter:title': title,
+      'twitter:description': description, 'twitter:image': socialImage, 'twitter:image:alt': imageAlt,
+    };
+    const properties: Record<string, string> = {
+      'og:type': type, 'og:title': title, 'og:description': description, 'og:url': canonical,
+      'og:image': socialImage, 'og:image:secure_url': socialImage,
+      'og:image:width': String(seoConfig.defaultImageWidth), 'og:image:height': String(seoConfig.defaultImageHeight),
+      'og:image:alt': imageAlt, 'og:site_name': seoConfig.businessName, 'og:locale': seoConfig.defaultLocale,
+    };
+    const elements: SeoHeadElement[] = [
+      { key: 'title', tag: 'title', text: title },
+      { key: 'link:canonical', tag: 'link', attributes: { rel: 'canonical', href: canonical } },
+      ...Object.entries(named).map(([name, content]): SeoHeadElement => ({ key: `meta:name:${name}`, tag: 'meta', attributes: { name, content } })),
+      ...Object.entries(properties).map(([property, content]): SeoHeadElement => ({ key: `meta:property:${property}`, tag: 'meta', attributes: { property, content } })),
+      ...schemaHeadElements(schemas),
+    ];
+
+    reconcileSeoHead(owner, elements);
+    return () => releaseSeoHead(owner);
+  }, [owner, isPresent, canonical, socialImage, title, description, type, noindex, imageAlt, path, structuredData]);
 
   return <Helmet>
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <meta name="robots" content={noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'} />
-    <meta name="googlebot" content={noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'} />
-    <meta name="author" content={seoConfig.businessName} />
-    <meta name="geo.region" content="TH-83" />
-    <meta name="geo.placename" content="Patong, Phuket" />
-    <meta name="ICBM" content={`${seoConfig.geo.latitude}, ${seoConfig.geo.longitude}`} />
-    <link rel="canonical" href={canonical} />
     {preloadImage && <link rel="preload" as="image" href={preloadImage} imageSrcSet={preloadImageSrcSet} imageSizes={preloadImageSizes} fetchPriority="high" />}
-    <meta property="og:type" content={type} />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={socialImage} />
-    <meta property="og:image:secure_url" content={socialImage} />
-    <meta property="og:image:width" content={String(seoConfig.defaultImageWidth)} />
-    <meta property="og:image:height" content={String(seoConfig.defaultImageHeight)} />
-    <meta property="og:image:alt" content={imageAlt} />
-    <meta property="og:site_name" content={seoConfig.businessName} />
-    <meta property="og:locale" content={seoConfig.defaultLocale} />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={title} />
-    <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={socialImage} />
-    <meta name="twitter:image:alt" content={imageAlt} />
-    {schemas.map((schema, index) => <script key={index} type="application/ld+json">{JSON.stringify(schema)}</script>)}
   </Helmet>;
 }
